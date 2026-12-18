@@ -77,6 +77,8 @@ SECRET_DIRS = {".ssh", ".gnupg", ".config/gh", ".local/share/keyrings", ".passwo
 SECRET_KEY = re.compile(r"(api[-_]?key|token|secret|passw(or)?d|credential)", re.I)
 
 BIN_REF = re.compile(r"\.local/bin/([A-Za-z0-9._+-]+)")
+# A launcher that runs one of your scripts by bare name: Exec=teams-protected
+EXEC_BIN = re.compile(r"^Exec=([A-Za-z0-9._+-]+)(?:\s|$)", re.M)
 
 
 class Section:
@@ -609,10 +611,13 @@ class AppsSection(Section):
             n += files.add_tree(relpath)
         # ~/.local/bin scripts that bindings, hooks or menu entries call.
         refs = set()
-        for section in ("omarchy", "hypr"):
+        for section in ("omarchy", "hypr", "webapps"):
             for p in common.walk_files(ctx.stage / section, skip_dirs=()):
                 if p.is_file():
-                    refs |= set(BIN_REF.findall(p.read_text(errors="replace")))
+                    text = p.read_text(errors="replace")
+                    refs |= set(BIN_REF.findall(text))
+                    if p.suffix == ".desktop":
+                        refs |= {n for n in EXEC_BIN.findall(text) if (H() / ".local/bin" / n).is_file()}
         for name in sorted(refs):
             if files.add(f".local/bin/{name}", keep_skel=True):
                 n += 1
@@ -645,7 +650,7 @@ class WebappsSection(Section):
                 text = desktop.read_text()
             except OSError:
                 continue
-            if not self.LAUNCHER.search(text):
+            if not self.LAUNCHER.search(text) and not self._runs_own_script(text):
                 continue
             if files.add(str(desktop.relative_to(H()))):
                 n += 1
@@ -654,6 +659,14 @@ class WebappsSection(Section):
                     self._add_icon(files, icon.group(1).strip())
         files.save()
         ctx.report.ok(self.name, f"{n} launchers")
+
+    @staticmethod
+    def _runs_own_script(text):
+        """A launcher for one of your ~/.local/bin scripts (say a web app in a second
+        browser), which Apps carries along with it."""
+        if BIN_REF.search(" ".join(re.findall(r"^Exec=(.*)$", text, re.M))):
+            return True
+        return any((H() / ".local/bin" / n).is_file() for n in EXEC_BIN.findall(text))
 
     @staticmethod
     def _add_icon(files, icon):
@@ -797,8 +810,9 @@ class SettingsSection(Section):
 SECTIONS = [PackagesSection(), SecretsSection(), PluginsSection(), ThemeSection(), ShellSection(),
             OmarchySection(), HyprSection(), AppsSection(), WebappsSection(), SettingsSection()]
 
-# Export order differs in one place: the files sections must exist before Apps looks
-# for ~/.local/bin references, and shell.json values must be known before secrets seal.
-EXPORT_ORDER = ["packages", "plugins", "theme", "shell", "omarchy", "hypr", "apps", "webapps", "settings", "secrets"]
+# Export order differs in two places: the files sections (web app launchers included)
+# must exist before Apps looks for ~/.local/bin references, and shell.json values must
+# be known before secrets seal.
+EXPORT_ORDER = ["packages", "plugins", "theme", "shell", "omarchy", "hypr", "webapps", "apps", "settings", "secrets"]
 
 BY_NAME = {s.name: s for s in SECTIONS}

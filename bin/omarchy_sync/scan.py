@@ -32,6 +32,9 @@ ASSIGNMENT = re.compile(
 
 # Values that only point at a secret kept elsewhere, or are obviously placeholders.
 INDIRECT = re.compile(r"""^(\$|%|\{|<|\(|`|~|/|\.\.?/|op://|pass:|keyring:|env:|file:|cmd:)""")
+# Names that look like secrets but are ordinary settings, e.g. Chromium's
+# --password-store=gnome-libsecret, which picks a keyring backend.
+NOT_SECRET = {"password-store"}
 PLACEHOLDER = re.compile(r"^(x+|\*+|changeme|password|secret|token|your[_-].*|example.*|none|null|true|false|\d+)$", re.I)
 
 
@@ -48,6 +51,8 @@ def findings(data: bytes) -> list:
         what = next((label for label, pattern in KNOWN if pattern.search(line)), None)
         if not what:
             for m in ASSIGNMENT.finditer(line):
+                if m.group("name").lstrip("-").lower() in NOT_SECRET:
+                    continue
                 value = m.group("dq") or m.group("sq") or m.group("bare") or ""
                 if len(value) >= 8 and not INDIRECT.match(value) and not PLACEHOLDER.match(value):
                     what = m.group("name")

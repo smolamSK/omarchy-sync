@@ -56,6 +56,38 @@ def _aur_known(names) -> set:
     return set(re.findall(r"^Name\s*:\s*(\S+)", r.stdout or "", re.M))
 
 
+def _conflicts(command: list) -> dict:
+    """{name: names it conflicts with} from `pacman -Si` / `yay -Si --aur` output."""
+    r = common.run(command)
+    out, name = {}, None
+    for line in (r.stdout or "").splitlines():
+        key, _, value = line.partition(":")
+        key = key.strip()
+        if key == "Name":
+            name = value.strip()
+        elif key == "Conflicts With" and name and value.strip() != "None":
+            out[name] = {re.split(r"[<>=]", c)[0] for c in value.split()}
+    return out
+
+
+def _covered(repo_names, aur_names, installed) -> dict:
+    """{package: installed package it conflicts with}: a stand-in for it is already here
+    (libfprint for libfprint-git, the repo's dotnet-runtime for dotnet-runtime-bin...)."""
+    found = {}
+    if repo_names:
+        found.update(_conflicts(["pacman", "-Si", "--", *repo_names]))
+    if aur_names and common.have("yay"):
+        found.update(_conflicts(["yay", "-Si", "--aur", "--", *aur_names]))
+    out = {p: sorted(c & installed)[0] for p, c in found.items() if c & installed}
+    # And the other way round: an installed package that declares the conflict itself
+    # (noto-fonts-cjk-vf conflicts with noto-fonts-cjk).
+    wanted = set(repo_names) | set(aur_names)
+    for here, c in _conflicts(["pacman", "-Qi"]).items():
+        for p in sorted(c & wanted):
+            out.setdefault(p, here)
+    return out
+
+
 def plan(ctx) -> list:
     data = common.read_json(ctx.stage / SECTION / "packages.json", {})
     wanted = sorted(set(data.get("repo", [])) | set(data.get("aur", [])))
@@ -70,6 +102,11 @@ def plan(ctx) -> list:
     from_repo = [p for p in missing if p in repo]
     from_aur = [p for p in missing if p not in repo and p in aur]
     unavailable = [p for p in missing if p not in repo and p not in aur]
+    covered = _covered(from_repo, from_aur, installed)
+    for p, other in sorted(covered.items()):
+        actions.append(Action(SECTION, "skipped", f"{p}: {other} is installed here and takes its place"))
+    from_repo = [p for p in from_repo if p not in covered]
+    from_aur = [p for p in from_aur if p not in covered]
     if from_repo:
         actions.append(Action(SECTION, "new", f"install {len(from_repo)}: {' '.join(from_repo)}",
                               lambda: _install(ctx, "omarchy-pkg-add", from_repo)))
@@ -111,4 +148,13 @@ def _install(ctx, command: str, names) -> None:
             if common.run(_argv(command, [p]), capture=False).returncode != 0 or not _installed([p]):
                 ctx.report.fail(SECTION, f"{p} did not install")
         return
+    if command == "omarchy-pkg-aur-add" and not names[0].endswith("-bin"):
+        # A source build can break here (a newer library, a missing toolchain) while
+        # the prebuilt package works: aura's Rust build rejects OpenSSL 4, aura-bin runs.
+        prebuilt = f"{names[0]}-bin"
+        if _aur_known([prebuilt]):
+            common.say(f"\n→ {names[0]} did not build, trying the prebuilt {prebuilt}")
+            if common.run(_argv(command, [prebuilt]), capture=False).returncode == 0 and _installed([prebuilt]):
+                ctx.report.note(SECTION, f"{names[0]} did not build here; installed {prebuilt} instead")
+                return
     raise RuntimeError(f"{names[0]} did not install")
