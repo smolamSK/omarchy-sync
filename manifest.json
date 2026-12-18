@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.smolamsk.sync",
   "name": "Omarchy Sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "smolamSK",
   "description": "Jumping between Omarchy installs? Export your setup to one file and pick up where you left off on the next one: plugins, themes, bar, bindings, packages, web apps, aarch64 or x86_64",
   "homepage": "https://github.com/smolamSK/omarchy-sync",

@@ -9,7 +9,7 @@ from pathlib import Path
 from . import archive, common, remote, sections
 from .model import Backup, Ctx, undo as undo_backup
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def finish(action: str, **fields) -> None:
