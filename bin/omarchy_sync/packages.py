@@ -107,12 +107,13 @@ def plan(ctx) -> list:
         actions.append(Action(SECTION, "skipped", f"{p}: {other} is installed here and takes its place"))
     from_repo = [p for p in from_repo if p not in covered]
     from_aur = [p for p in from_aur if p not in covered]
+    # One transaction per source, so root is asked for once each (not once per package).
     if from_repo:
         actions.append(Action(SECTION, "new", f"install {len(from_repo)}: {' '.join(from_repo)}",
-                              lambda: _install(ctx, "omarchy-pkg-add", from_repo)))
-    for p in from_aur:
-        actions.append(Action(SECTION, "new", f"install {p} (AUR, builds here)",
-                              lambda p=p: _install(ctx, "omarchy-pkg-aur-add", [p])))
+                              lambda: _install(ctx, "omarchy-pkg-add", from_repo), root=True))
+    if from_aur:
+        actions.append(Action(SECTION, "new", f"install {len(from_aur)} from the AUR (builds here): {' '.join(from_aur)}",
+                              lambda: _install(ctx, "omarchy-pkg-aur-add", from_aur), root=True))
     for p in unavailable:
         actions.append(Action(SECTION, "skipped", f"{p}: not available for {arch}{_near(p, repo)}"))
     return actions
@@ -144,8 +145,13 @@ def _install(ctx, command: str, names) -> None:
         return
     if len(names) > 1:
         # One bad package fails the whole transaction; find out which, install the rest.
+        # Each goes through the single-package path, so an AUR one still gets its -bin fallback.
         for p in names:
-            if common.run(_argv(command, [p]), capture=False).returncode != 0 or not _installed([p]):
+            if _installed([p]):
+                continue
+            try:
+                _install(ctx, command, [p])
+            except RuntimeError:
                 ctx.report.fail(SECTION, f"{p} did not install")
         return
     if command == "omarchy-pkg-aur-add" and not names[0].endswith("-bin"):

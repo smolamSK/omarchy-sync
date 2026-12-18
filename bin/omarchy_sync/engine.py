@@ -228,22 +228,28 @@ class Import:
         report = self.ctx.report
         todo = sum(1 for a in actions if a.pending)
         step = 0
-        for late in (False, True):
-            for a in actions:
-                if a.late != late:
-                    continue
-                if not a.pending:
-                    if a.status == "skipped":
-                        report.skip(a.section, a.text)
-                    continue
-                common.emit("running", section=a.section, text=a.text)
-                common.emit("progress", done=step, total=todo, label=f"{a.section}: {a.text}")
-                step += 1
-                try:
-                    a.fn()
-                    report.ok(a.section, a.text)
-                except Exception as e:
-                    report.fail(a.section, f"{a.text}: {e}")
+        sudo = common.SudoKeeper()
+        try:
+            for late in (False, True):
+                for a in actions:
+                    if a.late != late:
+                        continue
+                    if not a.pending:
+                        if a.status == "skipped":
+                            report.skip(a.section, a.text)
+                        continue
+                    if a.root:
+                        sudo.start()  # the first time only; asks right before it's needed
+                    common.emit("running", section=a.section, text=a.text)
+                    common.emit("progress", done=step, total=todo, label=f"{a.section}: {a.text}")
+                    step += 1
+                    try:
+                        a.fn()
+                        report.ok(a.section, a.text)
+                    except Exception as e:
+                        report.fail(a.section, f"{a.text}: {e}")
+        finally:
+            sudo.stop()
         report.print("Imported")
         if self.ctx.backup.entries:
             common.say(f"\nReplaced files are saved in {common.rel(root)}; `omarchy-sync undo` puts them back.")

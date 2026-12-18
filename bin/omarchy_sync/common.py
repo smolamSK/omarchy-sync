@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -36,6 +37,41 @@ def emit(event: str, **fields) -> None:
 def gui() -> bool:
     """True when the GUI runs us: no terminal, so sudo is replaced by pkexec (polkit)."""
     return os.environ.get("OMARCHY_SYNC_GUI") == "1"
+
+
+class SudoKeeper:
+    """In a terminal, ask for the sudo password once and keep sudo's timestamp fresh until
+    stop(), so long AUR builds and later steps (theme browser policy, default apps) don't
+    ask again. The GUI uses pkexec, which has no timestamp to keep, so this does nothing."""
+
+    INTERVAL = 60
+
+    def __init__(self):
+        self._stop = None
+        self._tried = False
+
+    def start(self) -> bool:
+        if self._tried or gui() or not have("sudo") or not sys.stdin.isatty():
+            return False
+        self._tried = True
+        say("\nSome steps need administrator rights; sudo asks once for the whole import.")
+        if run(["sudo", "-v"], capture=False).returncode != 0:
+            warn("sudo -v failed; each step will ask for itself")
+            return False
+        self._stop = threading.Event()
+
+        def refresh():
+            while not self._stop.wait(self.INTERVAL):
+                subprocess.run(["sudo", "-n", "-v"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        threading.Thread(target=refresh, name="sudo-keepalive", daemon=True).start()
+        return True
+
+    def stop(self) -> None:
+        if self._stop is not None:
+            self._stop.set()
+            self._stop = None
 
 
 def restart_shell() -> None:

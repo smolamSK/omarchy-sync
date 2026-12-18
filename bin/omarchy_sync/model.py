@@ -16,6 +16,7 @@ class Action:
     text: str
     fn: Optional[Callable[[], None]] = None
     late: bool = False  # run after every section (theme switch, reloads)
+    root: bool = False  # needs sudo: in a terminal the import asks once and keeps it (common.SudoKeeper)
 
     @property
     def pending(self) -> bool:
