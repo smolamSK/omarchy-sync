@@ -145,7 +145,7 @@ def _install(ctx, command: str, names) -> None:
         return
     if len(names) > 1:
         # One bad package fails the whole transaction; find out which, install the rest.
-        # Each goes through the single-package path, so an AUR one still gets its -bin fallback.
+        # Each goes through the single-package path, so a failed AUR build still names its -bin.
         for p in names:
             if _installed([p]):
                 continue
@@ -157,10 +157,27 @@ def _install(ctx, command: str, names) -> None:
     if command == "omarchy-pkg-aur-add" and not names[0].endswith("-bin"):
         # A source build can break here (a newer library, a missing toolchain) while
         # the prebuilt package works: aura's Rust build rejects OpenSSL 4, aura-bin runs.
-        prebuilt = f"{names[0]}-bin"
-        if _aur_known([prebuilt]):
-            common.say(f"\n→ {names[0]} did not build, trying the prebuilt {prebuilt}")
-            if common.run(_argv(command, [prebuilt]), capture=False).returncode == 0 and _installed([prebuilt]):
-                ctx.report.note(SECTION, f"{names[0]} did not build here; installed {prebuilt} instead")
-                return
+        # But a -bin package is a different package, maybe from another maintainer or
+        # upstream, and it was not in the plan you confirmed: name it, never install it.
+        hint = _prebuilt_hint(names[0])
+        if hint:
+            ctx.report.note(SECTION, hint)
     raise RuntimeError(f"{names[0]} did not install")
+
+
+def _prebuilt_hint(name: str) -> str:
+    """Who publishes <name>-bin and from where, so you can judge it before installing it yourself."""
+    prebuilt = f"{name}-bin"
+    if not common.have("yay"):
+        return ""
+    r = common.run(["yay", "-Si", "--aur", "--", prebuilt])
+    info = {}
+    for line in (r.stdout or "").splitlines():
+        key, _, value = line.partition(":")
+        info.setdefault(key.strip(), value.strip())
+    if info.get("Name") != prebuilt:
+        return ""
+    who = info.get("Maintainer") or "no maintainer"
+    return (f"{name} did not build here. The AUR has a separate prebuilt package, {prebuilt} "
+            f"{info.get('Version', '')} (maintainer: {who}, upstream: {info.get('URL') or 'unknown'}); "
+            f"it was not installed. If you trust it: yay -S {prebuilt}")

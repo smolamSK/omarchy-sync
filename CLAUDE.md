@@ -42,7 +42,7 @@ An Omarchy shell plugin (`io.github.smolamsk.sync`) that exports a user's Omarch
 
 ## Contracts
 
-- **Consent.** The plugin writes only its own files on its own: the launcher and its state marker. The user's menu file changes only after the notification click or `menu install`. An import changes nothing before the plan has been shown and confirmed (or `--yes` given).
+- **Consent.** The plugin writes only its own files on its own: the launcher and its state marker. The user's menu file changes only after the notification click or `menu install`. An import changes nothing before the plan has been shown and confirmed (or `--yes` given). Nothing outside the plan is installed either: when an AUR build fails, `packages._install` only names the `-bin` package (version, maintainer, upstream) in the report and never installs it in its place.
 - **Everything replaced is backed up first** (`Backup.save` in `Files.write`, `ShellSection._write`, `_write_menu`). Any new writer must call `ctx.backup.save(path)` before writing.
 - **Only what the user changed travels**: `Files.add` drops files identical to `/etc/skel` (`keep_skel=True` overrides). Links are followed, and links leading outside HOME are dropped.
 - **Machine-specific things stay behind**: `monitors.lua` and `input.lua` (unless `--include-hardware` or the same host), VM toggles (`VM_TOGGLES`) when either side is a VM, hardware toggle flags (`HARDWARE_FLAG`), Try Omarchy menu rows (`TRY_OMARCHY`), and `packages.DENY`.
