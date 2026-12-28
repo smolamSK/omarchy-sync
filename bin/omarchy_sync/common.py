@@ -275,6 +275,17 @@ def rewrite_arch(data: bytes, src_arch: str) -> tuple:
     return _ABS_PATH.sub(fix, data), moved, missing
 
 
+# The credential helper `gh auth setup-git` writes names gh by its full path, which for a
+# gh from mise holds the version and is gone after its next update.
+_GH_HELPER = re.compile(rb"""^([ \t]*helper[ \t]*=[ \t]*"?!)[ \t]*'?[^\s'"]*/mise/installs/gh/[^\s'"]+/gh'?(?=[ \t]+auth[ \t]+git-credential\b)""", re.M)
+
+
+def plain_gh(data: bytes) -> tuple:
+    """Let a git config's credential helpers find gh on PATH instead of in one mise version's
+    folder. Returns (data, number of helpers changed)."""
+    return _GH_HELPER.subn(rb"\1gh", data)
+
+
 def move_arch(ctx, section: str, label: str, data: bytes) -> bytes:
     """rewrite_arch for an import, with what it did (or couldn't) in the report."""
     src = ctx.source.get("arch", "")

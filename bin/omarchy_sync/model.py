@@ -208,7 +208,13 @@ class Files:
     def desired(self, item) -> bytes:
         data = (self.dir / item["path"]).read_bytes()
         data = common.rewrite_home(data, self.ctx.source.get("home", ""))
-        return common.move_arch(self.ctx, self.section, common.rel(common.home() / item["path"]), data)
+        label = common.rel(common.home() / item["path"])
+        if item["path"] == ".gitconfig" or item["path"].startswith(".config/git/"):
+            data, changed = common.plain_gh(data)  # before move_arch, which would only fix the CPU
+            if changed:
+                self.ctx.report.note(self.section, f"{label}: the GitHub credential helper now runs gh from PATH, "
+                                                   "not one mise version of it")
+        return common.move_arch(self.ctx, self.section, label, data)
 
     def plan(self, select=None, describe=None) -> list:
         """One action per file: new, changed or same. select(item) may return a skip reason."""
