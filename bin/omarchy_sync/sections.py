@@ -630,7 +630,26 @@ class AppsSection(Section):
         if any(a.pending and a.text.startswith("~/.config/mise/") for a in actions) and common.have("mise"):
             actions.append(Action(self.name, "new", "mise install (tools from your mise config)",
                                   lambda: common.run(["mise", "install"], capture=False), late=True))
+            actions.append(Action(self.name, "new", "app launchers for the coding agents mise installs",
+                                  self._agent_launchers, late=True))
         return actions
+
+    @staticmethod
+    def _agent_launchers():
+        # Omarchy's own installer gives each coding agent (Claude Code, Codex…) its app
+        # launcher. One that comes through mise skips that installer, so it gets it here.
+        if not common.have("omarchy-agent-launcher"):
+            return  # an older Omarchy without per-agent launchers
+        data = os.environ.get("MISE_DATA_DIR") or H() / ".local/share/mise"
+        failed = []
+        for entry in sorted((common.OMARCHY_PATH / "default/applications").glob("omarchy-agent-*.desktop")):
+            agent = entry.stem.removeprefix("omarchy-agent-")
+            if (H() / ".local/share/applications" / entry.name).exists() or not (Path(data) / "shims" / agent).exists():
+                continue
+            if common.run(["omarchy-agent-launcher", agent]).returncode != 0:
+                failed.append(agent)
+        if failed:
+            raise RuntimeError("no launcher for " + ", ".join(failed))
 
 
 # --------------------------------------------------------------------------- web apps and TUIs
